@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <link rel="manifest" href="./manifest.json">
+  <meta name="theme-color" content="#f59e0b">
+
+  <!-- iOS向け（ホーム画像アイコン＆ステータスバー色） -->
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>おみくじ</title>
+  <style>
+    :root{
+        --bg:#0f172a;     /* slate-900 */
+        --card:#111827ee; /* gary-900 w/alpha */
+        --txt:#e5e7eb;    /* gray-200 */
+        --accent:#f59e0b; /* amber-500 */
+        --muted:#94a3b8;  /* slate-400 */
+        --ok:#10b981;     /* emerald-500 */
+        --bad:#ef4444;    /* red-500 */
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{
+        margin:0; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, "Noto Sans JP", sans-serif;
+        color:var(--txt);
+        background: radial-gradient(1200px 800px at 50% -10%, #1f2937, #0b1223) fixed, var(--bg);
+        display:grid; place-items:center; padding:16px;
+    }
+    .app{
+        width:100%; max-width:680px;
+        background:linear-gradient(180deg, rgba(255,255,255,.05),rgba(255,255,255,.02));
+        border:1px solid rgba(255,255,255,.06);
+        border-radius:24px; box-shadow: 0 10px 30px rgba(0,0,0,.35);
+        padding:24px;
+        backdrop-filter: blur(8px);
+    }
+    h1{margin:0 0 8px; font-weight:800; letter-spacing:.02em}
+    .sub{color:var(--muted); margin:0 0 20px; font-size: 14px}
+    .controls{display:flex; gap:12px; flex-wrap:wrap; margin:12px 0 18px}
+    button{
+        border:0; border-radius:14px; padding:12px 16px; font-weight:700;
+        background:linear-gradient(180deg, #f59e0b, #b45309);
+        color:#1b1302; cursor:pointer; transition: transform .05s ease, filter .2s ease;
+    }
+    button:active{transform:translateY(1px)}
+    button.secondary{
+        background:linear-gradient(180deg, #334155, #0f172a);
+        color:var(--txt); border:1px solid rgba(225,225,225,.08)
+    }
+    .result{
+        display:grid; gap:12px; margin-top:8px;
+        background:ver(--card); padding:18px; border-radius:16px; border:1px solid rgba(225, 225, 225,.06)
+    }
+    .badge{
+        font-weight:900; font-size:28px; letter-spacing:.04em;
+        display:inline-flex; align-items:center; gap:10px;
+        padding:8px 14px; border-radius:999px; background:#fff; color:#111827; width:max-content
+    }
+    .rows{display:grid; gap:8px}
+    .row{display:flex; gap:8px; align-items:flex-start}
+    .row b{min-width:4.5em; color:var(--muted); font-weight:700}
+    .muted{color:var(--muted); font-size:13px}
+    .pill{
+        display:inline-block; padding:6px 10px; border-radius:999px; font-weight:700; border:1px solid rgba(225,225,225,.12)
+    }
+
+    /* confetti canvas covers card */
+    canvas#confetti{
+        position:fixed; inset:0; pointer-events:none; z-index:10;
+    }
+
+    /* responsive tweaks */
+    @media (max-width:420px){
+        .rows .row{flex-direction:column}
+    }
+  </style>
+ </head>
+ <body>
+   <canvas id="confetti"></canvas>
+   <main class="app" role="region" aria-labelledby="title">
+     <h1 id="title">今日の運勢</h1>
+     <p class="sub">ボタンを押しておみくじを引こう！一日一回の運試し！</p>
+
+     <div class="controls">
+       <button id="drawBtn" aria-label="おみくじを引く！">おみくじを引く！</button>
+       <button id="shareBtn" class="secondary" aria-label="結果を共有">結果を共有</button>
+       <button id="resetBtn" class="secondary" aria-label="今日の分をリセット">今日の分をリセット</button>
+     </div>
+
+     <section class="result" aria-live="polite">
+       <span id="fortuneBadge" class="badge">🐥 未実行</span>
+       <div class="rows">
+         <div class="row"><b>総合</b><span id="summary" class="pill">-</span></div>
+         <div class="row"><b>恋愛</b><span id="love">-</span></div>
+         <biv class="row"><b>仕事</b><span id="work">-</span></biv>
+         <biv class="row"><b>金運</b><span id="money">-</span></biv>
+         <biv class="row"><b>健康</b><span id="health">-</span></biv>
+         <biv class="row"><b>ラッキー</b><span id="lucky">-</span></biv>
+         <biv class="row"><b>カラー</b><span id="color" class="pill">-</span></biv>
+       </div>
+       <p id="note" class="muted">ヒント：いいことには感謝、うまくいかないときには深呼吸。</p>
+       <p id="lockInfo" class="muted"></p>
+     </section>
+   </main>
+
+   <script>
+     // ===== 設定 =====
+     const FORTUNES = [
+       {name:"大吉", emoji:"✨", weight:6, theme:"#fde68a", confetti:true},
+       {name:"中吉", emoji:"😊", weight:18, theme:"#bbf7d0", confetti:true},
+       {name:"小吉", emoji:"🍀", weight:22, theme:"#bfdbfe", confetti:true},
+       {name:"吉", emoji:"👍", weight:26, theme:"#e5e7eb", confetti:false},
+       {name:"末吉", emoji:"🌱", weight:18, theme:"#ddd6fe", confetti:false},
+       {name:"凶", emoji:"💦", weight:10, theme:"#fecaca", confetti:false},
+     ];
+     const DETAILS = {
+       大吉: {
+         summary:"願い叶う兆し！動けば追い風！", love:"素直さがカギ！言葉が大事！",
+         work:"新しい挑戦が評価される。積極的に！", money:"必要な投資は吉。無駄遣いに注意。",
+         health:"朝の散歩で運気アップ！姿勢に注意", items:["赤い紐","お茶","メモ帳"],
+         colors:["#f59e0b","black","white"]
+       },
+       中吉: {
+         summary:"安定の運気。コツコツ積み上げていくのが吉！", love:"小さな気配りで距離が縮む！",
+         work:"準備が整う。見直し必至！", money:"節度ある支出で余裕が生まれる。",
+         health:"目のケアを。遠くを見てリラックス。", items:["ハンカチ","飴","イヤホン"],
+         colors:["#10b981","#3b82f6"]
+       },
+       小吉: {
+         summary:"悪くない流れ。焦らず地道に。", love:"挨拶から丁寧に。笑顔で吉。",
+         work:"細かい確認が功をなす。", money:"クーポン活用。使えるものを使って！",
+         health:"ストレッチで血行促進。", items:["クリップ","ボールペン","タオル"],
+         colors:["#22d3ee","#8b5cf6"]
+       },
+       吉: {
+         summary:"現状維持で十分。地味にいい日。", love:"聞き役に回ると好印象！",
+         work:"ルーティーンを丁寧に。", money:"貯金日和。少しずつでも積み立てて",
+         health:"湯船で回復。", items:["コイン","ノート","水"],
+         colors:["#94a3b8","#f97316"]
+       },
+       末吉: {
+         summary:"無理せず安全運転。準備期間に最適な日。", love:"期待しすぎず自然体で。",
+         work:"急ぎの決断は保留。", money:"比較検討してから",
+         health:"早寝早起きで整う。", items:["付箋","USB","オレンジジュース"],
+         colors:["#60a5fa","#22c55e"]
+       },
+       凶: {
+         summary:"身長第一。今日は守りに徹して！", love:"感情的にならないように！",
+         work:"第三者確認必須。メール送信前に再チェック。", money:"衝動買いNG‼買わなければ無料!",
+         health:"水分補給と休息。", items:["マスク","常温の水","黒い服"],
+         colors:["#ef4444","#64748b"]
+       }
+     };
+
+     // ===== DOM =====
+     const $ = (id)=>document.getElementById(id);
+     const badge=$("fortuneBadge"), summary=$("summary"), love=$("love"), work=$("work"), money=$("money"), health=$("health"), lucky=$("lucky"), color=$("color"), note=$("note"), lockInfo=$("lockInfo");
+     const drawBtn=$("drawBtn"), resetBtn=$("resetBtn"), shareBtn=$("shareBtn");
+
+     // ===== 1日1回ロック =====
+     const KEY="omikuji:last";
+     function ymd(d=new Date()){
+       return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+     }
+     function getSaved(){
+       try{ return JSON.parse(localStorage.getItem(KEY)||"null"); } catch{ return null; }
+     }
+     function saveResult(obj){
+       localStorage.setItem(KEY, JSON.stringify(obj));
+     }
+     function lockIfNeeded(){
+       const saved=getSaved();
+       if(saved && saved.date===ymd()){
+         applyResult(saved);
+         setLocked(true, saved);
+       }else{
+         setLocked(false);
+       }
+     }
+     function setLocked(locked, saved = null){
+       drawBtn.disabled = locked;
+       lockInfo.textContent = locked ? '今日はもう引いたよ (${saved.time})。「今日の分をリセット」で再挑戦も可。' : "未実行。いざ勝負！";
+     }
+
+     // ===== 抽選　（重み付き） =====
+     function weightedPick(list){
+       const total=list.reduce((a,f)=>a+f.weight,0);
+       let r=Math.random()*total;
+       for(const f of list){
+         if((r-=f.weight)<=0) return f;
+       }
+       return list[list.length-1];
+     }
+
+     // ===== 結果反映 =====
+     function applyResult(res){
+       const theme = res.theme || "#e5e7eb";
+       badge.textContent = `${res.emoji} ${res.name}`;
+       badge.style.background = theme;
+       badge.style.color = "#111827";
+
+       summary.textContent = res.summary;
+       love.textContent = res.love;
+       work.textContent = res.work;
+       money.textContent = res.money;
+       health.textContent = res.health;
+       lucky.textContent = `「${res.item}」`;
+       color.textContent = res.colorName || "-";
+       color.style.background = res.color ||"transparent";
+       color.style.color = "#111827";
+       // 画面読み上げ向け
+       badge.setAttribute("aria-label", '結果は${res.name}です');
+     }
+
+     // ===== 紙吹雪 （軽量） =====
+     const canvas = $("confetti");
+     const ctx = canvas.getContext("2d");
+     let confettiPool=[];
+     function resize(){ canvas.width = innerWidth; canvas.height = innerHeight; }
+     addEventListener("resize", resize); resize();
+
+     function launchConfetti(){
+       confettiPool = Array.from({length: 120}, ()=>({
+         x: Math.random()*canvas.width,
+         y: -20 - Math.random()*100,
+         vy: 2 + Math.random()*3,
+         size: 4 + Math.random()*6,
+         rot: Math.random()*Math.PI,
+         Vr: (Math.random()-.5)*0.2
+       }));
+       (function tick(){
+         ctx.clearRect(0,0,canvas.width,canvas.height);
+         confettiPool.forEach(p=>{
+           p.y+=p.vy; p.rot+=p.vr;
+           ctx.save();
+           ctx.translate(p.x, p.y);
+           ctx.rotate(p.rot);
+           ctx.fillStyle = ["#fde68a","#bbf7d0","#bfdbfe","#fecaca","#e5e7eb"] [Math.floor(Math.random()*6)];
+           ctx.fillRect(-p.size/2, -p.size/2, p.size, p.size);
+           ctx.restore();
+       });
+       confettiPool = confettiPool.filter(p=>p.y < canvas.height+20);
+       if(confettiPool.length) requestAnimationFrame(tick);
+       })();
+       // 数秒でフェードアウト
+     setTimeout(()=>{ confettiPool=[]; ctx.clearRect(0,0,canvas.width,canvas.height); }, 3500);
+     }
+     // ===== メイン処理 =====
+     function draw(){
+       // すでに今日引いていたらガード
+       const saved=getSaved();
+       if(saved && saved.date===ymd()){ setLocked(true, saved); return; }
+
+       const f = weightedPick(FORTUNES);
+       const d = DETAILS[f.name];
+       const item = d.items[Math.floor(Math.random()*d.items.length)];
+       const color = d.colors[Math.floor(Math.random()*d.colors.length)];
+
+       const res = {
+         name:f.name, emoji:f.emoji, theme:f.theme, confetti:f.confetti,
+         summary:d.summary, love:d.love, work:d.work, money:d.money, health:d.health,
+         item, color, colorName: "", // カラー名は任意。空でOK
+         date: ymd(), time: new Date().toLocaleTimeString()
+       };
+
+       applyResult(res);
+       saveResult(res);
+       setLocked(true, res);
+
+       if(f.confetti) launchConfetti();
+     }
+
+     // 共有（対応ブラウザのみ）
+     async function share(){
+       const saved = getSaved();
+       const t = saved ? '${saved.emoji}${saved.name}|総合:${saved.summary}/ラッキー:${saved.item}' : "今日の運勢をまだひいてないよ！";
+       const shareData = { title:"今日の運勢", text:t, url: location.href };
+       if(navigator.share){
+         try{ await navigator.share(shareData); }catch{}
+       }else{
+         // フォールバック：テキストをコピー
+         await navigator.clipboard.writeText('${t} ${location.href}');
+         alert("共有に対応していないブラウザなので、結果テキストをコピーしました！");
+       }
+     }
+
+     // リセット（今日の分だけ解除）
+     function resetToday(){
+       const saved=getSaved();
+       if(!saved){ applyResult({name:"未実行",emoji:"🐥",summary:"-",love:"-",work:"-",money:"-",health:"-",item:"-",color:"transparent"}); satLocked(false); return; }
+       const today = ymd();
+       if(saved.date===today){
+         localStorage.removeItem(KEY);
+         setLocked(false);
+         note.textContent = "リセット完了。もう一度引けます。";
+       }else{
+         note.textContent = "今日はまだひいていないみたい。";
+       }
+    }
+
+    // イベント
+    drawBtn.addEventListener("click", draw);
+    resetBtn.addEventListener("click", resetToday);
+    shareBtn.addEventListener("click", share);
+
+    // 初期化
+    lockIfNeeded();
+
+    //サービスワーカー登録
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("./service-worker.js");
+      });
+    }
+  </script>
+</body>
+</html>
